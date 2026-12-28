@@ -1,5 +1,5 @@
 # The dashboard ("Form Book"), home network only. Argo CD applies this from the `release` branch,
-# where __COMMIT__ is the build to run. Don't apply it by hand. To go back, revert on main.
+# where 23cc69fdd894ec23b0050a0a26585996ffb64fa5 is the build to run. Don't apply it by hand. To go back, revert on main.
 # It reads the pipeline's Gold folder read-only and has no keys or passwords.
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -49,7 +49,7 @@ spec:
           image: &img oven/bun:1.5.0-slim
           command: [sh, /etc/start/fetch.sh]
           env: &env
-            - {name: COMMIT, value: __COMMIT__}
+            - {name: COMMIT, value: 23cc69fdd894ec23b0050a0a26585996ffb64fa5}
             - {name: HOME, value: /tmp}
             - {name: HOST, value: 0.0.0.0}
             - {name: PORT, value: "8460"}
