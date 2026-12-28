@@ -30,15 +30,15 @@ Same stack as Master Control (Bun + Preact), Observable Plot for charts, SQL in
 (`src/sports_pipeline/insights/`). Report tools (Evidence, Observable Framework) are static, and
 Grafana or Metabase are weak at match pages. Grafana stays the place for pipeline alerts.
 
-## Deploying to the cluster later (not done)
+## How it deploys
 
-1. Build `dashboard/Dockerfile` for arm64 and push to `192.168.1.126:30500/sports-dashboard`
-   (the Dockerfile has not been built here).
-2. In pi-cluster (`apps/airflow`), add a Deployment in namespace `sports-pipeline`, pinned to
-   `iniesta` (the `airflow-data` volume lives there and is ReadWriteOnce), mounting that claim at
-   `/data` with `readOnly: true`, with `ignoreDifferences` for `/spec/replicas` as other apps have.
-   It needs roughly 300 MB of memory plus room in `/tmp` for the database copy.
-3. A NodePort Service annotated `master-control/name: Sports data`, so it appears in Master Control.
+Live at `http://<any node>:30460` (home network only). Merging to `main` is the whole procedure:
+GitHub Actions tests and builds, then publishes the `release` branch.
 
-The pipeline needs a **new image tag** in `airflow.yaml`, in all four places. Change it outside
-the 06:00 UTC run. No new secrets, variables or volumes.
+- **Dashboard:** Argo CD applies `deploy/` from `release`; the new pod is ready before the old one goes.
+- **Pipeline code and DAGs:** a helper beside the Airflow scheduler follows `release`. It switches
+  only when nothing is running, never between 05:45 and 06:10 UTC, and only to files that are on
+  `main` and import cleanly. A refused release leaves its pod not ready.
+- **New dependencies (`uv.lock`):** need a new image and tag, set in the `pi-cluster` repo.
+
+To go back, revert the merge on `main`.
