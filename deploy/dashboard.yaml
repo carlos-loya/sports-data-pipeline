@@ -1,0 +1,92 @@
+# The dashboard ("Form Book"), home network only. Argo CD applies this from the `release` branch,
+# where __COMMIT__ is the build to run. Don't apply it by hand. To go back, revert on main.
+# It reads the pipeline's Gold folder read-only and has no keys or passwords.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: sports-dashboard-code, namespace: sports-pipeline}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: sports-dashboard-start, namespace: sports-pipeline}
+data:
+  fetch.sh: |
+    # Gets this build once and keeps it, so a restart works even when GitHub can't be reached.
+    # The build before it stays too: the old copy keeps serving until the new one is ready.
+    set -e
+    cd /code
+    if [ ! -f "$COMMIT/.ready" ]; then
+      rm -rf "$COMMIT"; mkdir "$COMMIT"
+      bun -e 'const r = await fetch("https://codeload.github.com/carlos-loya/sports-data-pipeline/tar.gz/" + process.env.COMMIT); if (!r.ok) throw new Error("GitHub said " + r.status); await Bun.write("/tmp/code.tgz", r)'
+      tar -xzf /tmp/code.tgz -C "$COMMIT" --strip-components=1
+      (cd "$COMMIT/dashboard" && bun install --production)
+      touch "$COMMIT/.ready"
+    fi
+    touch "$COMMIT"
+    ls -1dt -- */ | grep -v lost+found | tail -n +3 | xargs -r rm -rf
+    echo "Ready: $COMMIT"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: sports-dashboard, namespace: sports-pipeline, labels: {app: sports-dashboard}}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
+  selector: {matchLabels: {app: sports-dashboard}}
+  template:
+    metadata: {labels: {app: sports-dashboard}}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: iniesta} # where the data volume lives
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsUser: 1000, runAsGroup: 1000, runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      initContainers:
+        - name: fetch
+          image: &img oven/bun:1.5.0-slim
+          command: [sh, /etc/start/fetch.sh]
+          env: &env
+            - {name: COMMIT, value: __COMMIT__}
+            - {name: HOME, value: /tmp}
+            - {name: HOST, value: 0.0.0.0}
+            - {name: PORT, value: "8460"}
+            - {name: DUCKDB_PATH, value: /data/sports_analytics.duckdb}
+          securityContext: &sec {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 768Mi}}
+          volumeMounts:
+            - {name: code, mountPath: /code}
+            - {name: tmp, mountPath: /tmp}
+            - {name: start, mountPath: /etc/start, readOnly: true}
+      containers:
+        - name: web
+          image: *img
+          command: [sh, -c, "cd /code/$COMMIT/dashboard && exec bun src/server/main.ts"]
+          env: *env
+          ports: [{name: http, containerPort: 8460}]
+          securityContext: *sec
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 768Mi}}
+          readinessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 10, timeoutSeconds: 5}
+          livenessProbe: {httpGet: {path: /healthz, port: http}, initialDelaySeconds: 30, periodSeconds: 30, timeoutSeconds: 10, failureThreshold: 4}
+          volumeMounts:
+            - {name: code, mountPath: /code, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+            - {name: data, mountPath: /data, subPath: gold, readOnly: true}
+      volumes:
+        - {name: code, persistentVolumeClaim: {claimName: sports-dashboard-code}}
+        - {name: tmp, emptyDir: {sizeLimit: 1Gi}} # holds the dashboard's own copy of the database
+        - {name: data, persistentVolumeClaim: {claimName: airflow-data}}
+        - {name: start, configMap: {name: sports-dashboard-start}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sports-dashboard
+  namespace: sports-pipeline
+  annotations: {master-control/name: sports-dashboard, master-control/icon: soccer, master-control/what: "Soccer, NBA and NFL from the pipeline's Gold data"}
+spec:
+  type: NodePort
+  selector: {app: sports-dashboard}
+  ports: [{name: http, port: 8460, targetPort: http, nodePort: 30460}]

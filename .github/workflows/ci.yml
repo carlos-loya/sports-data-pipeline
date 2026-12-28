@@ -38,3 +38,42 @@ jobs:
           npm run check
           bun test
           bun run build
+
+  # A green main goes to the `release` branch, which the home cluster follows by itself:
+  # Argo CD applies deploy/ (the dashboard) and Airflow picks up the new code. Nothing here
+  # can reach the cluster, and nothing here needs a secret beyond GitHub's own token.
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {contents: write}
+    concurrency: {group: release}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: {bun-version: "1.5.0"}
+      - name: Build the dashboard
+        working-directory: dashboard
+        run: |
+          npm ci
+          bun run build
+      - name: Start it the way the cluster does
+        run: |
+          cp -r dashboard /tmp/dash && cd /tmp/dash && rm -rf node_modules
+          bun install --production
+          DUCKDB_PATH=/tmp/none.duckdb bun src/server/main.ts & sleep 4
+          test "$(curl -s localhost:8460/healthz)" = ok
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8460/)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8460/api/meta)" = 503
+      - name: Publish to the release branch
+        run: |
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          if git fetch -q origin release; then git worktree add -q -B release /tmp/rel origin/release; else git worktree add -q --orphan -b release /tmp/rel; fi
+          from=$PWD; cd /tmp/rel; git rm -rfq . 2>/dev/null || true
+          cp -r "$from"/{src,dags,config,scripts,deploy,pyproject.toml,uv.lock} .
+          mkdir dashboard && cp -r "$from"/dashboard/{src,dist,package.json,package-lock.json} dashboard/
+          git add -A; git commit -q --allow-empty -m "Build ${GITHUB_SHA::7}"
+          sed -i "s/__COMMIT__/$(git rev-parse HEAD)/" deploy/dashboard.yaml
+          git commit -qam "Deploy ${GITHUB_SHA::7}"; git push -q origin release
