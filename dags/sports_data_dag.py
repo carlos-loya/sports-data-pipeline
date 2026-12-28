@@ -215,7 +215,7 @@ def build_gold_features(**context):
 with DAG(
     dag_id="sports_data_pipeline",
     default_args=default_args,
-    description="Daily sports data ingestion and processing",
+    description="Daily soccer, NBA and NFL ingestion and processing",
     schedule="0 6 * * *",  # 06:00 UTC daily
     start_date=datetime(2024, 1, 1),
     catchup=False,
