@@ -1,0 +1,20 @@
+leagues:
+  basketball:
+    - name: "NBA"
+      seasons: ["2024-25"]
+
+  football:
+    - name: "NFL"
+      seasons: ["2024"]
+
+rate_limits:
+  nba_api:
+    requests_per_minute: 15
+  nflreadpy:
+    requests_per_minute: 10
+
+storage:
+  bronze_path: "data/bronze"
+  silver_path: "data/silver"
+  gold_path: "data/gold"
+  duckdb_path: "data/gold/sports_analytics.duckdb"

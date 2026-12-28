@@ -1,0 +1,41 @@
+leagues:
+  soccer:
+    - name: "Premier League"
+      country: "England"
+      football_data_code: "E0"
+      openfootball_path: "england/master/{season}/1-premierleague.txt"
+      first_season: 2016
+      timezone: "Europe/London"
+    - name: "La Liga"
+      country: "Spain"
+      football_data_code: "SP1"
+      openfootball_path: "espana/master/{season}/1-liga.txt"
+      first_season: 2016
+      timezone: "Europe/Madrid"
+    - name: "Liga MX"
+      country: "Mexico"
+      football_data_code: "MEX"
+      openfootball_path: "world/master/north-america/mexico/{season}_mx1.txt"
+      first_season: 2016
+      timezone: "America/Mexico_City"
+      split_season: true  # Apertura + Clausura, each with playoffs
+
+  basketball:
+    - name: "NBA"
+      seasons: ["2024-25", "2023-24"]
+
+  football:
+    - name: "NFL"
+      seasons: ["2024", "2023"]
+
+rate_limits:
+  nba_api:
+    requests_per_minute: 30
+  nflreadpy:
+    requests_per_minute: 20
+
+storage:
+  bronze_path: "data/bronze"
+  silver_path: "data/silver"
+  gold_path: "data/gold"
+  duckdb_path: "data/gold/sports_analytics.duckdb"

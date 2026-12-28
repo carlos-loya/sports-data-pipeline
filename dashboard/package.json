@@ -1,0 +1,24 @@
+{
+  "name": "sports-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build src/web/index.html --outdir dist --minify",
+    "start": "bun run build && bun src/server/main.ts",
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "bun": "^1.5.0",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "@duckdb/node-api": "1.5.0-r.1",
+    "@observablehq/plot": "^0.6.19",
+    "preact": "^10.29.8"
+  },
+  "allowScripts": {
+    "bun@1.5.0": true
+  }
+}
