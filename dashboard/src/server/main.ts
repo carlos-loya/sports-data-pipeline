@@ -1,21 +1,22 @@
 // Serves the built page and a small read-only JSON API over Gold.
 import { join, resolve } from "node:path";
 import { openGold } from "./db.ts";
-import { health, leagueView, meta } from "./queries.ts";
+import { dataView, gameView, home, leagueView, market, meta, teamView } from "./queries.ts";
 
 const root = resolve(import.meta.dir, "../..");
 const database = process.env.DUCKDB_PATH ?? resolve(root, "../data/gold/sports_analytics.duckdb");
 const gold = openGold(database);
 
+const param = (url: URL, name: string) => url.searchParams.get(name) ?? "";
 const api: Record<string, (url: URL) => Promise<unknown>> = {
   "/api/meta": () => meta(gold.query),
-  "/api/health": () => health(gold.query),
-  "/api/league": (url) =>
-    leagueView(gold.query, {
-      league: url.searchParams.get("league") ?? "",
-      season: url.searchParams.get("season") ?? "",
-      tournament: url.searchParams.get("tournament") ?? "",
-    }),
+  "/api/home": () => home(gold.query),
+  "/api/game": (url) => gameView(gold.query, param(url, "id")),
+  "/api/team": (url) =>
+    teamView(gold.query, { league: param(url, "league"), season: param(url, "season"), team: param(url, "team") }),
+  "/api/league": (url) => leagueView(gold.query, { league: param(url, "league"), season: param(url, "season") }),
+  "/api/market": () => market(gold.query),
+  "/api/data": () => dataView(gold.query),
 };
 
 const server = Bun.serve({
@@ -42,4 +43,4 @@ const server = Bun.serve({
   },
 });
 
-console.log(`Soccer dashboard: ${server.url} (data: ${database})`);
+console.log(`Sports dashboard: ${server.url} (data: ${database})`);

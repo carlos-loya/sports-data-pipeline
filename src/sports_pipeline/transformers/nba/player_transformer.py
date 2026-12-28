@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from sports_pipeline.quality.unique import require_unique
 from sports_pipeline.transformers.base import BaseTransformer
 from sports_pipeline.transformers.common.name_normalizer import NameNormalizer
 
@@ -20,6 +21,11 @@ class NbaPlayerTransformer(BaseTransformer):
             return pd.DataFrame()
 
         self.log.info("transforming_nba_players", rows=len(df))
+
+        # Bronze can hold the same game several times (one snapshot per run): keep the newest.
+        if "extract_timestamp" in df.columns:
+            df = df.sort_values("extract_timestamp")
+        df = df.drop_duplicates(["game_id", "player_id"], keep="last").copy()
 
         df["team"] = df["team_name"].apply(
             lambda x: self.normalizer.normalize_team(str(x), "basketball")
@@ -64,5 +70,6 @@ class NbaPlayerTransformer(BaseTransformer):
         silver["free_throw_pct"] = (ftm / fta).where(fta > 0)
         silver["plus_minus"] = pd.to_numeric(df.get("plus_minus", 0), errors="coerce").fillna(0.0)
 
+        require_unique(silver, ["game_id", "player_id"], "nba_player_games")
         self.log.info("transformed_nba_players", rows=len(silver))
         return silver

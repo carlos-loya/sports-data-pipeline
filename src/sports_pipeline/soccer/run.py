@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from sports_pipeline.config import PROJECT_ROOT, get_settings
+from sports_pipeline.extractors.soccer.client import SourceBlockedError
 from sports_pipeline.extractors.soccer.extract import extract_soccer
+from sports_pipeline.extractors.soccer.thesportsdb import extract_thesportsdb
 from sports_pipeline.soccer.gold import load_gold
 from sports_pipeline.soccer.silver import build_silver
 from sports_pipeline.storage.parquet_store import write_parquet
@@ -16,7 +20,13 @@ log = get_logger(__name__)
 def extract() -> dict[str, int]:
     settings = get_settings()
     bronze = PROJECT_ROOT / settings.storage.bronze_path
-    return extract_soccer(settings.leagues.soccer, bronze)
+    counts = extract_soccer(settings.leagues.soccer, bronze)
+    try:
+        counts.update(extract_thesportsdb(bronze, datetime.now(UTC).date()))
+    except SourceBlockedError as e:
+        # It only fills gaps, so results and odds still load. It tries again next run.
+        log.warning("thesportsdb_unavailable", error=str(e))
+    return counts
 
 
 def transform_and_load() -> int:
