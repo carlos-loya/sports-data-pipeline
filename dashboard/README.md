@@ -41,4 +41,4 @@ GitHub Actions tests and builds, then publishes the `release` branch.
   `main` and import cleanly. A refused release leaves its pod not ready.
 - **New dependencies (`uv.lock`):** need a new image and tag, set in the `pi-cluster` repo.
 
-To go back, revert the merge on `main`.
+`main` takes changes only through a pull request. To go back, revert the merge in a new one.
