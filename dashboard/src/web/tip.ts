@@ -13,6 +13,7 @@ const hide = () => box && (box.textContent = "");
 export const tip = (text: string) => ({
   "aria-label": text,
   onPointerMove: (e: PointerEvent) => show(text, e.clientX, e.clientY),
+  onPointerDown: (e: PointerEvent) => show(text, e.clientX, e.clientY),
   onPointerLeave: hide,
   onFocus: (e: FocusEvent) => {
     const r = (e.currentTarget as Element).getBoundingClientRect();
@@ -20,3 +21,6 @@ export const tip = (text: string) => ({
   },
   onBlur: hide,
 });
+// A tap elsewhere, a scroll or a page change puts the tooltip away.
+addEventListener("hashchange", hide);
+addEventListener("scroll", hide, { passive: true });

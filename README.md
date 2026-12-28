@@ -4,10 +4,28 @@ Sports data collection and ETL pipeline with medallion architecture (Bronze → 
 
 ## Data Sources
 
-- **football-data.co.uk** — Soccer results, match stats and odds (Premier League, La Liga, Liga MX); personal use only
-- **openfootball** — Soccer fixtures, stages and a score cross-check (public domain)
-- **nba_api** — NBA game results, team stats, player stats
-- **nflreadpy** — NFL game schedules/scores and player stats (passing, rushing, receiving)
+**Purpose:** a personal, non-commercial project for learning to build predictive models, and a
+portfolio piece. There is no plan to trade for profit. Raw data stays out of git and off public
+pages.
+
+| Source | Used for | How and on what terms |
+|---|---|---|
+| football-data.co.uk | Soccer results, match stats, closing odds | Plain CSV downloads (no scraping library needed). Its terms: "intended for private individuals only, NOT commerical or data training products using automated bots/scrapers/AI". Used on the personal, non-commercial basis above: honest user agent, slow, cached, finished seasons once |
+| openfootball | Fixtures and results | Public domain text files |
+| TheSportsDB | Liga MX fixtures and match stats | Free API with its published key, fetched through [Scrapling](https://github.com/D4Vinci/Scrapling) with `robots_txt_obey`. Terms allow the official API endpoints, not scraping the site |
+| NBA.com stats (`nba_api`) | Games, box scores, schedule | |
+| nflverse (`nflreadpy`) | NFL games, betting lines, weekly team stats | Open data |
+
+Scrapling is used only to fetch politely (robots rules, fixed delay, one request at a time). Its
+browser impersonation and fake headers are switched off, and its stealth fetchers are not used.
+Sources that block scripts stay out. Looked at and not used: FBref (blocks scripts), Understat
+(returned a holding page to every request, so neither data nor terms could be read), ligamx.net
+(refused), ESPN, Flashscore and FotMob (their robots rules or terms restrict automated use),
+fixturedownload.com and worldfootball.net (not needed; worldfootball challenges scripts).
+
+Known gaps: Liga MX match stats are patchy (the free endpoint returns at most five statistics a
+match and limits bursts); xG exists only for the current European season; no NBA odds; no
+upcoming soccer odds until football-data publishes them.
 
 ## Architecture
 
@@ -22,7 +40,7 @@ soccer files / nba_api / nflreadpy  →  Bronze (raw)  →  Silver (cleaned)  �
 ## Documentation
 
 - **[One match, source to screen](docs/soccer-walkthrough.md)** — how the soccer pipeline works, in plain language
-- **[Soccer dashboard](dashboard/README.md)** — `cd dashboard && npm ci && npm start`, then http://127.0.0.1:8460
+- **[Dashboard](dashboard/README.md)** — `cd dashboard && npm ci && npm start`, then http://127.0.0.1:8460
 - **[Data Dictionary](docs/data-dictionary.md)** — Complete reference for every table and column across Bronze, Silver, and Gold layers
 - **[Power BI Guide](docs/powerbi-guide.md)** — How to import silver Parquet files into Power BI Desktop
 

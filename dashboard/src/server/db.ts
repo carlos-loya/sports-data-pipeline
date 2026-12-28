@@ -22,12 +22,12 @@ export function openGold(source: string) {
     const info = await stat(source);
     const stamp = `${info.mtimeMs}-${info.size}`;
     if (snapshot?.stamp === stamp) return;
-    folder ??= await mkdtemp(join(tmpdir(), "soccer-gold-"));
+    folder ??= await mkdtemp(join(tmpdir(), "sports-gold-"));
     const path = join(folder, `${stamp}.duckdb`);
     await copyFile(source, path);
     const instance = await DuckDBInstance.create(path, { access_mode: "READ_ONLY" });
     const connection = await instance.connect();
-    await connection.run("SELECT 1 FROM gold.soccer_load LIMIT 1"); // a torn or empty copy fails here
+    await connection.run("SELECT 1 FROM app.meta LIMIT 1"); // a torn or empty copy fails here
     const old = snapshot;
     snapshot = { stamp, path, instance, connection };
     if (old) {

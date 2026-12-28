@@ -284,4 +284,18 @@ if __name__ == "__main__":
 
         run.transform_and_load()
 
+    # The dashboard's tables, for every sport that has data.
+    bronze = PROJECT_ROOT / get_settings().storage.bronze_path
+    if not args.skip_extract:
+        from sports_pipeline.extractors.nba.raw import extract_nba
+        from sports_pipeline.extractors.nfl.raw import extract_nfl
+
+        if args.sport in ("basketball", "all"):
+            extract_nba(bronze)
+        if args.sport in ("football", "all"):
+            extract_nfl(bronze)
+    from sports_pipeline.insights.build import build_from_settings
+
+    build_from_settings()
+
     log.info("backfill_complete")

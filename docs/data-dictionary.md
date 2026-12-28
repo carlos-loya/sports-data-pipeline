@@ -762,6 +762,33 @@ Home vs away performance breakdown for NBA teams. One row per team per season.
 
 ---
 
+## Dashboard tables (schema `app`)
+
+Built by `sports_pipeline.insights.build` from soccer Silver, NBA and NFL raw files. Silver for
+NBA and NFL is written to `silver/{nba,nfl}/games.parquet` and `team_games.parquet`.
+
+### Raw files behind them
+
+| Path under `bronze/` | Content |
+|---|---|
+| `basketball/nba_api/<season>/team_games, player_games, playoff_team_games, schedule .parquet` | One file per season and kind, overwritten; finished seasons fetched once |
+| `football/nflverse/schedule.parquet`, `team_weeks_<season>.parquet`, `player_weeks_<season>.parquet` | All games with lines; weekly stats per season |
+| `soccer/thesportsdb/LigaMX/<season>/round_NN.json`, `soccer/thesportsdb/stats/<event>.json` | Liga MX rounds and match stats |
+
+### Tables
+
+| Table | One row per | Notes |
+|---|---|---|
+| `app.games` | game | `status` played/scheduled/awaiting; decimal odds; `p_home/p_draw/p_away` with the margin removed in proportion; `margin`; `spread` (positive: home favoured); `neutral`; `p_model_home` reserved and always empty |
+| `app.team_games` | team and game | `pf/pa`, `result`, `points` (soccer 3/1/0, else 1/0.5/0), `exp_points` and `exp_var` from market probabilities, `rest_days`, sport measures. Includes unplayed games; filter on `status` |
+| `app.teams` | team and season, regular phase | record, `rating` (opponent-adjusted margin) and `rating_se`, `performance` (shot share, net rating or net EPA per play), `market_points`, `actual_on_priced`, `market_z`, `results_minus_play` (league standard deviations). A measure covering under half a team's games is left empty |
+| `app.flags` | reason and upcoming game | `kind` market/luck/rest/strength/thin, `noise` solid/maybe/noise/fact, `stat`, `detail` |
+| `app.calibration`, `app.calibration_summary` | probability bin; league | observed rate with 95% interval; Brier and log loss against the league's base rates |
+| `app.coverage`, `app.freshness`, `app.issues`, `app.meta`, `app.lineage` | | what is there, what is wrong, when built, one match followed through the layers |
+
+NBA notes: games at neutral sites can name no home side; they are kept, marked `neutral`, with an
+arbitrary "home". `gold.nba_player_games` is now one row per `(game_id, player_id)`.
+
 ## Glossary
 
 | Term | Definition |

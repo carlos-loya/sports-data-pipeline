@@ -24,6 +24,7 @@ from sports_pipeline.soccer.parse import (
     parse_uk_datetime,
 )
 from sports_pipeline.soccer.teams import TeamNames
+from sports_pipeline.soccer.thesportsdb_parse import add_thesportsdb, read_events
 
 UK = ZoneInfo("Europe/London")
 NEW_LEAGUE_NAMES = {"MEX": ("Mexico", "Liga MX")}
@@ -269,6 +270,11 @@ def build_silver(
         primary = _football_data_rows(league, bronze_dir, names, today)
         other = _openfootball_rows(league, bronze_dir, names, today)
         rows = _merge(primary, other, disagreements)
+        events = read_events(bronze_dir, league.name, ZoneInfo(league.timezone), names)
+        rows = add_thesportsdb(
+            rows, events, bronze_dir, league.name, today,
+            lambda day, lg=league: _tournament(lg, day),
+        )
         if league.split_season:
             _infer_stages(rows)
 
@@ -306,13 +312,18 @@ def build_silver(
                 stats.append({"match_id": match_id, **values})
             odds.extend({"match_id": match_id, **o} for o in row.get("odds", []))
 
-        for path in sorted({r["source_file"] for r in primary + other}):
-            source = "openfootball" if path.endswith(".txt") else "football_data"
+        extra = [r for r in rows if r["source"] == "thesportsdb"]
+        for path in sorted({r["source_file"] for r in primary + other + extra}):
+            source = (
+                "openfootball" if path.endswith(".txt")
+                else "thesportsdb" if path.endswith(".json")
+                else "football_data"
+            )  # fmt: skip
             file = bronze_dir / "soccer" / source / path
             sources.append({
                 "league": league.name, "source": source, "file": path,
                 "fetched_at": datetime.fromtimestamp(file.stat().st_mtime, UTC),
-                "rows": sum(r["source_file"] == path for r in primary + other),
+                "rows": sum(r["source_file"] == path for r in primary + other + extra),
             })  # fmt: skip
 
     frame = pd.DataFrame(matches)

@@ -46,6 +46,11 @@ class NbaGameExtractor(BaseExtractor):
 
         # The MATCHUP column contains "TEAM vs. OPP" for home, "TEAM @ OPP" for away
         df["is_home"] = df["MATCHUP"].str.contains("vs.", regex=False)
+        # Neutral-site games can read "us @ them" on both rows. Pick one side as the nominal
+        # home so the game is not dropped.
+        no_home = ~df.groupby("GAME_ID")["is_home"].transform("any")
+        lowest_id = df["TEAM_ID"] == df.groupby("GAME_ID")["TEAM_ID"].transform("min")
+        df.loc[no_home & lowest_id, "is_home"] = True
 
         home = df[df["is_home"]].copy()
         away = df[~df["is_home"]].copy()
