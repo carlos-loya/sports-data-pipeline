@@ -1,0 +1,40 @@
+# Every pull request and every push to main is checked. On main, a green build is then published
+# to the `release` branch (the release job below, once there is something to release).
+name: ci
+on:
+  push: {branches: [main]}
+  pull_request: {types: [opened, synchronize, reopened, edited]}
+permissions: {contents: read}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: {python-version: "3.11"}
+      - run: uv sync --frozen --extra dev --extra airflow
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync pytest -q
+      - name: The DAGs and every module import
+        run: |
+          uv run --no-sync python - <<'PY'
+          import importlib, pathlib, pkgutil, runpy
+          import sports_pipeline
+          for m in pkgutil.walk_packages(sports_pipeline.__path__, "sports_pipeline."):
+              importlib.import_module(m.name)
+          for f in sorted(pathlib.Path("dags").glob("*.py")):
+              runpy.run_path(str(f))
+              print("imported", f)
+          PY
+      - uses: oven-sh/setup-bun@v2
+        if: hashFiles('dashboard/package.json') != ''
+        with: {bun-version: "1.5.0"}
+      - name: Dashboard
+        if: hashFiles('dashboard/package.json') != ''
+        working-directory: dashboard
+        run: |
+          npm ci
+          npm run check
+          bun test
+          bun run build
