@@ -1,25 +1,24 @@
 leagues:
   soccer:
     - name: "Premier League"
-      fbref_id: "9"
       country: "England"
-      seasons: ["2024-2025", "2023-2024"]
+      football_data_code: "E0"
+      openfootball_path: "england/master/{season}/1-premierleague.txt"
+      first_season: 2016
+      timezone: "Europe/London"
     - name: "La Liga"
-      fbref_id: "12"
       country: "Spain"
-      seasons: ["2024-2025", "2023-2024"]
-    - name: "Serie A"
-      fbref_id: "11"
-      country: "Italy"
-      seasons: ["2024-2025", "2023-2024"]
-    - name: "Bundesliga"
-      fbref_id: "20"
-      country: "Germany"
-      seasons: ["2024-2025", "2023-2024"]
-    - name: "Ligue 1"
-      fbref_id: "13"
-      country: "France"
-      seasons: ["2024-2025", "2023-2024"]
+      football_data_code: "SP1"
+      openfootball_path: "espana/master/{season}/1-liga.txt"
+      first_season: 2016
+      timezone: "Europe/Madrid"
+    - name: "Liga MX"
+      country: "Mexico"
+      football_data_code: "MEX"
+      openfootball_path: "world/master/north-america/mexico/{season}_mx1.txt"
+      first_season: 2016
+      timezone: "America/Mexico_City"
+      split_season: true  # Apertura + Clausura, each with playoffs
 
   basketball:
     - name: "NBA"
@@ -30,8 +29,6 @@ leagues:
       seasons: ["2024", "2023"]
 
 rate_limits:
-  fbref:
-    requests_per_minute: 8
   nba_api:
     requests_per_minute: 30
   nflreadpy:

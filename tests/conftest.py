@@ -123,47 +123,6 @@ def sample_bronze_nba_games():
 
 
 @pytest.fixture
-def sample_bronze_soccer_matches():
-    """Sample bronze soccer matches DataFrame."""
-    return pd.DataFrame(
-        [
-            {
-                "extract_timestamp": datetime.now(UTC),
-                "season": "2024-2025",
-                "league": "Premier League",
-                "match_date": datetime(2024, 9, 14),
-                "home_team": "Arsenal",
-                "away_team": "Wolves",
-                "home_goals": 2,
-                "away_goals": 0,
-                "home_xg": 2.1,
-                "away_xg": 0.5,
-                "venue": "Emirates Stadium",
-                "referee": None,
-                "attendance": None,
-                "match_url": None,
-            },
-            {
-                "extract_timestamp": datetime.now(UTC),
-                "season": "2024-2025",
-                "league": "Premier League",
-                "match_date": datetime(2024, 9, 14),
-                "home_team": "Manchester City",
-                "away_team": "Brighton",
-                "home_goals": 1,
-                "away_goals": 1,
-                "home_xg": 1.8,
-                "away_xg": 1.2,
-                "venue": "Etihad Stadium",
-                "referee": None,
-                "attendance": None,
-                "match_url": None,
-            },
-        ]
-    )
-
-
-@pytest.fixture
 def sample_nfl_schedule():
     """Sample nflreadpy schedule response as a pandas DataFrame."""
     return pd.DataFrame(

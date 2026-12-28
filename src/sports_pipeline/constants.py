@@ -7,6 +7,3 @@ SPORT_BASKETBALL = "basketball"
 LAYER_BRONZE = "bronze"
 LAYER_SILVER = "silver"
 LAYER_GOLD = "gold"
-
-# FBref base URL
-FBREF_BASE_URL = "https://fbref.com/en"
