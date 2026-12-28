@@ -65,7 +65,7 @@ export function HomePage({ meta }: { meta: Meta }) {
         ))}
       </div>
       {meta.issues.map((i) => <a class="trouble" href={href("data")}>⚠ {i.message}</a>)}
-      <h1>Worth a look <small>next 8 days · a green bar marks a gap unlikely to be chance, grey a possible one</small></h1>
+      <h1>Worth a look <small>next 8 days, three sports · a green bar marks a gap unlikely to be chance, grey a possible one</small></h1>
       {top.length ? <div class="grid">{top.map((g) => <Matchup game={g} today={meta.today} flags={byGame(g.game_id).slice(0, 3)} />)}</div>
         : <p class="note">Nothing stands out. That is a finding too.</p>}
       {rest.length > 0 && <h1>Everything else <small>{rest.length} games · bar = market odds, where published · ◆ = reasons to look</small></h1>}
