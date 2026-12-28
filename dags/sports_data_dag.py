@@ -65,6 +65,21 @@ def extract_nba_team_stats(**context):
     return len(df)
 
 
+def extract_app_nba_nfl(**context):
+    from sports_pipeline.config import PROJECT_ROOT, get_settings
+    from sports_pipeline.extractors.nba.raw import extract_nba
+    from sports_pipeline.extractors.nfl.raw import extract_nfl
+
+    bronze = PROJECT_ROOT / get_settings().storage.bronze_path
+    return {"nba": extract_nba(bronze), "nfl": extract_nfl(bronze)}
+
+
+def build_app_tables(**context):
+    from sports_pipeline.insights.build import build_from_settings
+
+    return build_from_settings()
+
+
 def extract_soccer(**context):
     from sports_pipeline.soccer import run
 
@@ -236,3 +251,10 @@ with DAG(
     [nba_group, nfl_group] >> transform >> gold
     # Soccer is its own chain, ending last so only one task writes DuckDB at a time.
     [soccer_extract, gold] >> soccer_load
+
+    # The dashboard's tables are built last, from all three sports.
+    app_extract = PythonOperator(
+        task_id="extract_app_nba_nfl", python_callable=extract_app_nba_nfl
+    )
+    app = PythonOperator(task_id="build_app_tables", python_callable=build_app_tables)
+    [soccer_load, app_extract] >> app

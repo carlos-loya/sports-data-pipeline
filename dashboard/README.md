@@ -1,11 +1,13 @@
-# Soccer dashboard
+# Form Book (sports dashboard)
 
-League tables, results, form, scoring trends and data health for Premier League, La Liga and
-Liga MX, read from the Gold DuckDB file.
+Soccer (Premier League, La Liga, Liga MX), NBA and NFL, read from the `app` tables in the Gold
+DuckDB file. What each screen is for: [DESIGN.md](DESIGN.md).
 
 ```bash
-# from the repo root, once: get the data (about 3 minutes the first time)
-uv run python scripts/backfill.py --sport soccer
+# from the repo root: get the data and build the app tables
+uv run python scripts/backfill.py --sport all
+# later, to rebuild from files already downloaded, without fetching anything
+uv run python scripts/backfill.py --sport soccer --skip-extract
 
 cd dashboard
 npm ci
@@ -18,31 +20,25 @@ npm start            # http://127.0.0.1:8460
 It queries a **copy** of the database, refreshed when the original changes, so it never blocks
 the pipeline's writes.
 
+**Keep it private.** It shows football-data.co.uk data, collected for personal, non-commercial
+learning (see the main README). Do not put it on a public address.
+
 ## Why a custom app
 
-Same stack as Master Control (Bun + Preact), with Observable Plot for charts and SQL in
-`src/server/queries.ts`. What comes next (model probabilities beside market prices, a paper-trade
-ledger) needs pages that take input and keep state, which the report-style tools are weak at.
-
-| Option | Good at | Why not here |
-|---|---|---|
-| **Custom Bun + Preact** (chosen) | Anything; matches Master Control | More code to own; adds TypeScript to a Python repo |
-| Evidence | SQL in markdown to a polished static report, DuckDB built in | Static: custom tools and anything that writes need a second app |
-| Observable Framework | Excellent charts (Plot), static site | Same static limit |
-| Grafana (on the cluster) | Time series, alerts | Weak at league tables and match cards; DuckDB needs a plugin; custom views mean writing plugins |
-| Superset / Metabase | Ad-hoc SQL and charts with no code | Heavy for a 4 GB Pi; DuckDB via add-on drivers; hard to extend into our own tools |
-
-Grafana stays the right place for alerting on a stale or failed pipeline.
+Same stack as Master Control (Bun + Preact), Observable Plot for charts, SQL in
+`src/server/queries.ts`, and the measures themselves in Python where they are tested
+(`src/sports_pipeline/insights/`). Report tools (Evidence, Observable Framework) are static, and
+Grafana or Metabase are weak at match pages. Grafana stays the place for pipeline alerts.
 
 ## Deploying to the cluster later (not done)
 
-1. Build `dashboard/Dockerfile` for arm64 and push to `192.168.1.126:30500/soccer-dashboard`.
+1. Build `dashboard/Dockerfile` for arm64 and push to `192.168.1.126:30500/sports-dashboard`
+   (the Dockerfile has not been built here).
 2. In pi-cluster (`apps/airflow`), add a Deployment in namespace `sports-pipeline`, pinned to
    `iniesta` (the `airflow-data` volume lives there and is ReadWriteOnce), mounting that claim at
    `/data` with `readOnly: true`, with `ignoreDifferences` for `/spec/replicas` as other apps have.
-   It needs roughly 200 MB of memory plus room in `/tmp` for the database copy (~100 MB today).
-3. A NodePort Service annotated `master-control/name: Soccer data`, so it appears in Master Control.
+   It needs roughly 300 MB of memory plus room in `/tmp` for the database copy.
+3. A NodePort Service annotated `master-control/name: Sports data`, so it appears in Master Control.
 
-The pipeline itself needs a **new image tag** (e.g. `sports-pipeline:0.4.0`) in `airflow.yaml`, in
-all four places. Change it outside the 06:00 UTC run. No new secrets, variables or volumes. The
-first run downloads about 56 files (~3 minutes).
+The pipeline needs a **new image tag** in `airflow.yaml`, in all four places. Change it outside
+the 06:00 UTC run. No new secrets, variables or volumes.
