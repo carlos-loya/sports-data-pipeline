@@ -21,6 +21,8 @@ soccer files / nba_api / nflreadpy  →  Bronze (raw)  →  Silver (cleaned)  �
 
 ## Documentation
 
+- **[One match, source to screen](docs/soccer-walkthrough.md)** — how the soccer pipeline works, in plain language
+- **[Soccer dashboard](dashboard/README.md)** — `cd dashboard && npm ci && npm start`, then http://127.0.0.1:8460
 - **[Data Dictionary](docs/data-dictionary.md)** — Complete reference for every table and column across Bronze, Silver, and Gold layers
 - **[Power BI Guide](docs/powerbi-guide.md)** — How to import silver Parquet files into Power BI Desktop
 
