@@ -23,8 +23,24 @@ CREATE TABLE IF NOT EXISTS gold.soccer_matches (
     home_xg DOUBLE,
     away_xg DOUBLE,
     result VARCHAR,
-    venue VARCHAR
+    venue VARCHAR,
+    tournament VARCHAR,
+    stage VARCHAR,
+    round VARCHAR,
+    kickoff_utc TIMESTAMP,
+    status VARCHAR,
+    referee VARCHAR,
+    source VARCHAR,
+    crosschecked BOOLEAN
 );
+ALTER TABLE gold.soccer_matches ADD COLUMN IF NOT EXISTS tournament VARCHAR;
+ALTER TABLE gold.soccer_matches ADD COLUMN IF NOT EXISTS stage VARCHAR;
+ALTER TABLE gold.soccer_matches ADD COLUMN IF NOT EXISTS round VARCHAR;
+ALTER TABLE gold.soccer_matches ADD COLUMN IF NOT EXISTS kickoff_utc TIMESTAMP;
+ALTER TABLE gold.soccer_matches ADD COLUMN IF NOT EXISTS status VARCHAR;
+ALTER TABLE gold.soccer_matches ADD COLUMN IF NOT EXISTS referee VARCHAR;
+ALTER TABLE gold.soccer_matches ADD COLUMN IF NOT EXISTS source VARCHAR;
+ALTER TABLE gold.soccer_matches ADD COLUMN IF NOT EXISTS crosschecked BOOLEAN;
 
 CREATE TABLE IF NOT EXISTS gold.soccer_player_matches (
     match_id VARCHAR,
@@ -126,31 +142,32 @@ STANDINGS_DDL = """
 -- Soccer league standings: cumulative season record per team per league
 CREATE OR REPLACE VIEW gold.v_soccer_league_standings AS
 WITH team_matches AS (
-    SELECT home_team AS team, league, season,
+    SELECT home_team AS team, league, season, COALESCE(tournament, '') AS tournament,
         1 AS played,
         CASE WHEN result = 'H' THEN 1 ELSE 0 END AS win,
         CASE WHEN result = 'D' THEN 1 ELSE 0 END AS draw,
         CASE WHEN result = 'A' THEN 1 ELSE 0 END AS loss,
         home_goals AS gf, away_goals AS ga,
-        COALESCE(home_xg, 0) AS xgf, COALESCE(away_xg, 0) AS xga
+        home_xg AS xgf, away_xg AS xga
     FROM gold.soccer_matches
-    WHERE home_goals IS NOT NULL
+    WHERE home_goals IS NOT NULL AND COALESCE(stage, 'regular') = 'regular'
     UNION ALL
-    SELECT away_team AS team, league, season,
+    SELECT away_team AS team, league, season, COALESCE(tournament, '') AS tournament,
         1 AS played,
         CASE WHEN result = 'A' THEN 1 ELSE 0 END AS win,
         CASE WHEN result = 'D' THEN 1 ELSE 0 END AS draw,
         CASE WHEN result = 'H' THEN 1 ELSE 0 END AS loss,
         away_goals AS gf, home_goals AS ga,
-        COALESCE(away_xg, 0) AS xgf, COALESCE(home_xg, 0) AS xga
+        away_xg AS xgf, home_xg AS xga
     FROM gold.soccer_matches
-    WHERE home_goals IS NOT NULL
+    WHERE home_goals IS NOT NULL AND COALESCE(stage, 'regular') = 'regular'
 )
 SELECT
     league,
     season,
+    tournament,
     ROW_NUMBER() OVER (
-        PARTITION BY league, season
+        PARTITION BY league, season, tournament
         ORDER BY SUM(win) * 3 + SUM(draw) DESC, SUM(gf) - SUM(ga) DESC, SUM(gf) DESC
     ) AS rank,
     team,
@@ -166,7 +183,7 @@ SELECT
     ROUND(SUM(xga), 2) AS xg_against,
     ROUND(SUM(xgf) - SUM(xga), 2) AS xg_difference
 FROM team_matches
-GROUP BY league, season, team;
+GROUP BY league, season, tournament, team;
 
 -- NBA standings: cumulative season record per team
 CREATE OR REPLACE VIEW gold.v_nba_standings AS
@@ -354,6 +371,50 @@ FROM team_games
 GROUP BY season, team;
 """
 
+# Soccer features that were knowable BEFORE kickoff. Every window ends one match before the
+# current one ("1 PRECEDING"), so a row never contains its own result or anything later.
+PRE_MATCH_DDL = """
+CREATE OR REPLACE VIEW gold.v_soccer_pre_match AS
+WITH sides AS (
+    SELECT match_id, league, CAST(match_date AS DATE) AS match_date, kickoff_utc,
+        home_team AS team, 'home' AS side,
+        CASE result WHEN 'H' THEN 3 WHEN 'D' THEN 1 ELSE 0 END AS points,
+        home_goals AS gf, away_goals AS ga
+    FROM gold.soccer_matches
+    UNION ALL
+    SELECT match_id, league, CAST(match_date AS DATE), kickoff_utc, away_team, 'away',
+        CASE result WHEN 'A' THEN 3 WHEN 'D' THEN 1 ELSE 0 END,
+        away_goals, home_goals
+    FROM gold.soccer_matches
+),
+form AS (
+    SELECT match_id, side,
+        COUNT(*) OVER last5 AS matches,
+        SUM(points) OVER last5 AS points,
+        AVG(gf) OVER last5 AS goals_for,
+        AVG(ga) OVER last5 AS goals_against,
+        match_date - LAG(match_date) OVER (
+            PARTITION BY league, team ORDER BY match_date, kickoff_utc, match_id
+        ) AS rest_days
+    FROM sides
+    WINDOW last5 AS (
+        PARTITION BY league, team ORDER BY match_date, kickoff_utc, match_id
+        ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING
+    )
+)
+SELECT m.match_id, m.league, m.season, m.tournament, m.stage, m.match_date, m.kickoff_utc,
+    m.home_team, m.away_team,
+    h.matches AS home_prior_matches, h.points AS home_last5_points,
+    h.goals_for AS home_last5_goals_for, h.goals_against AS home_last5_goals_against,
+    h.rest_days AS home_rest_days,
+    a.matches AS away_prior_matches, a.points AS away_last5_points,
+    a.goals_for AS away_last5_goals_for, a.goals_against AS away_last5_goals_against,
+    a.rest_days AS away_rest_days
+FROM gold.soccer_matches m
+JOIN form h ON h.match_id = m.match_id AND h.side = 'home'
+JOIN form a ON a.match_id = m.match_id AND a.side = 'away';
+"""
+
 
 def init_schema(loader: DuckDBLoader | None = None) -> None:
     """Initialize the DuckDB schema with all tables and views."""
@@ -364,6 +425,7 @@ def init_schema(loader: DuckDBLoader | None = None) -> None:
         conn.execute(SCHEMA_DDL)
         conn.execute(VIEW_DDL)
         conn.execute(STANDINGS_DDL)
+        conn.execute(PRE_MATCH_DDL)
         log.info("duckdb_schema_initialized")
     finally:
         conn.close()
@@ -375,8 +437,10 @@ def refresh_views(loader: DuckDBLoader | None = None) -> None:
     log.info("refreshing_views")
     conn = loader.get_connection()
     try:
+        conn.execute(SCHEMA_DDL)  # adds any missing columns before views use them
         conn.execute(VIEW_DDL)
         conn.execute(STANDINGS_DDL)
+        conn.execute(PRE_MATCH_DDL)
         log.info("views_refreshed")
     finally:
         conn.close()

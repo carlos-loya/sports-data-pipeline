@@ -16,8 +16,12 @@ PROJECT_ROOT = Path(__file__).parent.parent.parent
 
 class LeagueConfig(BaseModel):
     name: str
-    seasons: list[str]
-    fbref_id: str | None = None
+    seasons: list[str] = []
+    football_data_code: str | None = None
+    openfootball_path: str | None = None
+    first_season: int = 2016
+    timezone: str = "UTC"
+    split_season: bool = False
     country: str | None = None
 
 
@@ -26,7 +30,6 @@ class RateLimitConfig(BaseModel):
 
 
 class RateLimitsConfig(BaseModel):
-    fbref: RateLimitConfig = RateLimitConfig()
     nba_api: RateLimitConfig = RateLimitConfig(requests_per_minute=30)
     nflreadpy: RateLimitConfig = RateLimitConfig(requests_per_minute=20)
 

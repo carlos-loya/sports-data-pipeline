@@ -16,6 +16,7 @@ Complete reference for every table and column in the sports-data-pipeline, organ
 | Layer | Format | Path Pattern |
 |-------|--------|-------------|
 | Bronze | Parquet | `data/bronze/{sport}/season={s}/date={d}/{type}.parquet` |
+| Bronze (soccer) | Raw CSV / text, as downloaded | `data/bronze/soccer/{source}/...` |
 | Silver | Parquet | `data/silver/{sport}/{type}.parquet` |
 | Gold | DuckDB | `data/gold/sports_analytics.duckdb` (schema: `gold`) |
 
@@ -27,7 +28,13 @@ Complete reference for every table and column in the sports-data-pipeline, organ
 |-------|--------|---------|------------|
 | NFL | [nflverse](https://github.com/nflverse) | `nflreadpy` | 20 req/min |
 | NBA | [stats.nba.com](https://stats.nba.com) | `nba_api` | 30 req/min |
-| Soccer | [FBref](https://fbref.com) | `requests` + `beautifulsoup4` | 8 req/min |
+| Soccer | [football-data.co.uk](https://football-data.co.uk/data.php): results, match stats, odds | `requests` | 1 request per 3 s |
+| Soccer | [openfootball](https://github.com/openfootball) (CC0): fixtures, stages, score cross-check | `requests` | 1 request per 3 s |
+
+**Terms.** football-data.co.uk is free and says its use is "intended for private individuals only,
+NOT commerical or data training products using automated bots/scrapers/AI" (their wording). This
+pipeline is personal research: keep it that way, keep the downloaded files out of git, and do not
+publish or sell the data. openfootball is public domain.
 
 ---
 
@@ -200,69 +207,18 @@ Extracted from nba_api team estimated metrics. One row per team per season.
 
 ### Soccer
 
-#### `matches.parquet` — Match results
+Bronze keeps each source file exactly as downloaded, so a parsing fix never needs a new download.
+A finished season is downloaded once; the current season and the fixture files are re-downloaded
+every run. A blocked source (401/403/429, or an HTML page instead of data) fails the task.
 
-Extracted from FBref schedule pages. Only completed matches (with scores) are included. One row per match.
+| File | What it holds |
+|------|---------------|
+| `football_data/E0/{season}.csv`, `football_data/SP1/{season}.csv` | Premier League and La Liga, one file per season. Columns are explained in [their notes](https://football-data.co.uk/notes.txt) |
+| `football_data/MEX.csv` | Liga MX, every season in one file: scores and closing odds only |
+| `football_data/fixtures.csv`, `new_league_fixtures.csv` | Matches in the next few days with current odds |
+| `openfootball/{code}/{season}.txt` | Full season: dates, local times, matchday or stage, scores. Liga MX ends with 2024-2025 |
 
-| Column | Type | Nullable | Origin | Description |
-|--------|------|----------|--------|-------------|
-| `extract_timestamp` | datetime | No | Metadata | When this extraction ran |
-| `season` | str | No | Source | Season string (e.g. `2024-2025`) |
-| `league` | str | No | Source | League name (e.g. `Premier League`) |
-| `match_date` | date | No | Source | Date the match was played |
-| `home_team` | str | No | Source | Home team name |
-| `away_team` | str | No | Source | Away team name |
-| `home_goals` | int | Yes | Source | Goals scored by home team |
-| `away_goals` | int | Yes | Source | Goals scored by away team |
-| `home_xg` | float | Yes | Source | Home expected goals (xG) |
-| `away_xg` | float | Yes | Source | Away expected goals (xG) |
-| `venue` | str | Yes | Source | Stadium/venue name |
-| `referee` | str | Yes | Source | Match referee |
-| `attendance` | int | Yes | Source | Match attendance |
-| `match_url` | str | Yes | Source | FBref match report URL |
-
-#### `players.parquet` — Player match stats
-
-Extracted from FBref match report pages. One row per player per match.
-
-| Column | Type | Nullable | Origin | Description |
-|--------|------|----------|--------|-------------|
-| `extract_timestamp` | datetime | No | Metadata | When this extraction ran |
-| `season` | str | No | Source | Season string |
-| `league` | str | No | Source | League name |
-| `match_date` | date | Yes | Source | Date of the match |
-| `player_name` | str | No | Source | Player name |
-| `team` | str | No | Source | Player's team |
-| `opponent` | str | No | Source | Opposing team |
-| `is_home` | bool | No | Derived | Whether the player's team was at home |
-| `minutes` | int | Yes | Source | Minutes played |
-| `goals` | int | Yes | Source | Goals scored |
-| `assists` | int | Yes | Source | Assists |
-| `shots` | int | Yes | Source | Total shots |
-| `shots_on_target` | int | Yes | Source | Shots on target |
-| `xg` | float | Yes | Source | Expected goals |
-| `xa` | float | Yes | Source | Expected assists |
-
-#### `team_stats.parquet` — Team season stats
-
-Extracted from FBref league standings pages. One row per team per season per league.
-
-| Column | Type | Nullable | Origin | Description |
-|--------|------|----------|--------|-------------|
-| `extract_timestamp` | datetime | No | Metadata | When this extraction ran |
-| `season` | str | No | Source | Season string |
-| `league` | str | No | Source | League name |
-| `team` | str | No | Source | Team name (from FBref "Squad" column) |
-| `matches_played` | int | No | Source | Matches played |
-| `wins` | int | No | Source | Wins |
-| `draws` | int | No | Source | Draws |
-| `losses` | int | No | Source | Losses |
-| `goals_for` | int | No | Source | Goals scored |
-| `goals_against` | int | No | Source | Goals conceded |
-| `goal_difference` | int | No | Source | `goals_for - goals_against` |
-| `points` | int | No | Source | League points (3 per win, 1 per draw) |
-| `xg_for` | float | Yes | Source | Expected goals for |
-| `xg_against` | float | Yes | Source | Expected goals against |
+---
 
 ---
 
@@ -386,26 +342,20 @@ All stat columns default to `0`/`0.0`. Shooting percentages derived from made/at
 
 ### Soccer
 
-#### Silver Soccer Matches
+Built by `soccer/silver.py`, which merges the two sources. Club names come from
+`config/soccer_teams.yaml`; an unknown name stops the load. Seasons start at 2016-2017.
 
-Deduplicated by `match_id`. Team names normalized. Match result derived from goals.
+#### Silver Soccer Matches (`silver/soccer/matches.parquet`)
 
-| Column | Type | Nullable | Origin | Description |
-|--------|------|----------|--------|-------------|
-| `match_id` | str | No | **Derived** | MD5 hash (first 12 chars) of `season + match_date + home_team + away_team` |
-| `season` | str | No | Bronze | Season string |
-| `league` | str | No | Bronze | League name |
-| `match_date` | date | No | Bronze | Date played |
-| `home_team` | str | No | Bronze | Home team (normalized) |
-| `away_team` | str | No | Bronze | Away team (normalized) |
-| `home_goals` | int | Yes | Bronze | Home goals |
-| `away_goals` | int | Yes | Bronze | Away goals |
-| `home_xg` | float | Yes | Bronze | Home expected goals |
-| `away_xg` | float | Yes | Bronze | Away expected goals |
-| `result` | str | Yes | **Derived** | `H` (home win), `A` (away win), `D` (draw). `NULL` if goals missing |
-| `venue` | str | Yes | Bronze | Stadium/venue |
+Every match, played or not. Same columns as `gold.soccer_matches` below.
+
+#### `match_stats.parquet` and `match_odds.parquet`
+
+Same columns as `gold.soccer_match_stats` and `gold.soccer_match_odds` below.
 
 #### Silver Soccer Players
+
+**No source feeds this at the moment** (FBref, the old one, blocks scripts).
 
 All stat columns default to `0`/`0.0`.
 
@@ -440,26 +390,68 @@ Gold tables live in the `gold` schema of the DuckDB database. They are built fro
 
 #### `gold.soccer_matches`
 
-Direct load of silver soccer matches into DuckDB.
+**Played matches only**, one row each.
 
 | Column | SQL Type | Nullable | Description |
 |--------|----------|----------|-------------|
-| `match_id` | VARCHAR | No (PK) | Unique match identifier |
-| `season` | VARCHAR | Yes | Season string |
-| `league` | VARCHAR | Yes | League name |
-| `match_date` | DATE | Yes | Date played |
-| `home_team` | VARCHAR | No | Home team |
-| `away_team` | VARCHAR | No | Away team |
-| `home_goals` | INTEGER | Yes | Home goals |
-| `away_goals` | INTEGER | Yes | Away goals |
-| `home_xg` | DOUBLE | Yes | Home expected goals |
-| `away_xg` | DOUBLE | Yes | Away expected goals |
-| `result` | VARCHAR | Yes | `H`, `A`, or `D` |
-| `venue` | VARCHAR | Yes | Venue |
+| `match_id` | VARCHAR | No | MD5 (first 12 chars) of league, season, tournament, home, away, stage, plus the date for playoffs. A postponed match keeps its id |
+| `season` | VARCHAR | No | `2025-2026` (July to June) |
+| `league` | VARCHAR | No | `Premier League`, `La Liga`, `Liga MX` |
+| `match_date` | DATE | No | Date **in the league's own country** |
+| `home_team`, `away_team` | VARCHAR | No | Canonical club names |
+| `home_goals`, `away_goals` | BIGINT | No | Score. Post-match |
+| `home_xg`, `away_xg` | DOUBLE | Yes | Expected goals. Only Europe from 2026-2027. Post-match |
+| `result` | VARCHAR | No | `H`, `D`, `A`. Post-match |
+| `venue` | VARCHAR | Yes | Always null today |
+| `tournament` | VARCHAR | No | `Apertura` or `Clausura` for Liga MX, else empty |
+| `stage` | VARCHAR | No | `regular` or `playoff`. Liga MX from openfootball, else inferred: playoff once both clubs have played (clubs - 1) matches |
+| `round` | VARCHAR | Yes | openfootball heading, e.g. `Matchday 3` |
+| `kickoff_utc` | TIMESTAMP | Yes | Kickoff in UTC. Null for European seasons before 2019-2020 that openfootball gives no time for |
+| `status` | VARCHAR | No | `played` |
+| `referee` | VARCHAR | Yes | Premier League only |
+| `source` | VARCHAR | No | Which source gave the score |
+| `crosschecked` | BOOLEAN | No | Both sources had a score (see `soccer_quality` for disagreements) |
+
+#### `gold.soccer_fixtures`
+
+Matches without a result, same columns. `status` is `scheduled`, `awaiting_result` (date passed,
+no score published yet) or `cancelled`.
+
+#### `gold.soccer_match_stats` (post-match)
+
+One row per played match that has statistics (Premier League and La Liga; none for Liga MX).
+All `BIGINT` except the two xG columns (`DOUBLE`).
+
+`match_id`, then `home_`/`away_` pairs of: `ht_goals`, `xg`, `shots`, `shots_on_target`,
+`corners`, `fouls`, `yellows`, `reds`.
+
+#### `gold.soccer_match_odds`
+
+Decimal odds, one row per match, bookmaker and timing.
+
+| Column | SQL Type | Nullable | Description |
+|--------|----------|----------|-------------|
+| `match_id` | VARCHAR | No | Match or fixture |
+| `timing` | VARCHAR | No | `pre_closing` (collected days before; Friday or Tuesday) or `closing` (at kickoff). Liga MX has closing only |
+| `book` | VARCHAR | No | `average`, `maximum`, `pinnacle`, `bet365`, `betfair_ex`. Before 2019-2020 only Pinnacle and bet365 columns are read, so closing means Pinnacle |
+| `home_odds`, `draw_odds`, `away_odds` | DOUBLE | No | Decimal odds |
+| `over25_odds`, `under25_odds` | DOUBLE | Yes | Over / under 2.5 goals |
+
+`closing` odds are **not** known before kickoff: use them to judge a model, not to feed one that
+is meant to bet earlier.
+
+#### `gold.soccer_coverage`, `gold.soccer_quality`, `gold.soccer_sources`, `gold.soccer_load`
+
+| Table | One row per | Columns |
+|-------|-------------|---------|
+| `soccer_coverage` | league, season, tournament | counts: `played`, `playoff`, `upcoming`, `missing` (date passed, no score), `with_stats`, `with_xg`, `with_closing_odds`, `crosschecked` |
+| `soccer_quality` | problem found | `check`, `severity`, `league`, `season`, `detail`. Checks: `unmapped_team`, `duplicate_match`, `team_twice_in_a_day`, `team_count` (errors stop the load), `missing_result`, `score_disagreement`, `incomplete_season` |
+| `soccer_sources` | league and source file | `source`, `file`, `fetched_at` (UTC), `rows` |
+| `soccer_load` | (single row) | `loaded_at` (UTC) |
 
 #### `gold.soccer_player_matches`
 
-Direct load of silver soccer player match data.
+Empty: no source feeds it at the moment.
 
 | Column | SQL Type | Default | Description |
 |--------|----------|---------|-------------|
@@ -572,7 +564,7 @@ One row per team per league. Rebuilt on each pipeline run.
 | `points` | int | Points in window (`wins * 3 + draws * 1`) |
 | `form_string` | str | Recent results, newest first (e.g. `WWDLW`) |
 
-#### `gold.soccer_h2h` — Head-to-head records
+#### `gold.soccer_head_to_head` — Head-to-head records
 
 One row per team pair per league. Teams are ordered alphabetically (`team_a < team_b`).
 
@@ -635,14 +627,33 @@ Home perspective summary of NBA games, grouped by team/season.
 | `avg_home_score` | float | Average points scored at home |
 | `avg_opponent_score` | float | Average opponent points at home |
 
+#### `gold.v_soccer_pre_match`
+
+One row per played match with features that were knowable **before kickoff**: each side's earlier
+matches only (form windows end one match before this one). This is the view models should start
+from. Windows run across seasons, and a promoted club starts with no history.
+
+| Column | Description |
+|--------|-------------|
+| `match_id`, `league`, `season`, `tournament`, `stage`, `match_date`, `kickoff_utc`, `home_team`, `away_team` | Which match |
+| `home_prior_matches` | Earlier matches in the window (0 to 5) |
+| `home_last5_points` | Points from them |
+| `home_last5_goals_for`, `home_last5_goals_against` | Averages per match |
+| `home_rest_days` | Days since that club's previous **league** match (cups are not included) |
+| `away_*` | The same for the away side |
+
 #### `gold.v_soccer_league_standings`
 
-Cumulative league table for soccer. One row per team per league per season. Ranked by points, then goal difference, then goals scored.
+League table from **regular-phase** matches, one row per team per league, season and `tournament`
+(Apertura and Clausura are separate tables). Ranked by points, goal difference, goals scored.
+Points deductions and head-to-head tiebreaks (La Liga uses them) are **not** applied, so tied or
+penalised clubs can differ from the official table. xG columns are null where there is no xG.
 
 | Column | Type | Description |
 |--------|------|-------------|
 | `league` | str | League name |
 | `season` | str | Season string |
+| `tournament` | str | `Apertura`, `Clausura` or empty |
 | `rank` | int | Position in the table |
 | `team` | str | Team name |
 | `matches_played` | int | Total matches (home + away) |

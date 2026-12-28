@@ -4,14 +4,15 @@ Sports data collection and ETL pipeline with medallion architecture (Bronze → 
 
 ## Data Sources
 
-- **FBref** — Soccer match results, team stats, player stats (Premier League, La Liga, Serie A, Bundesliga, Ligue 1)
+- **football-data.co.uk** — Soccer results, match stats and odds (Premier League, La Liga, Liga MX); personal use only
+- **openfootball** — Soccer fixtures, stages and a score cross-check (public domain)
 - **nba_api** — NBA game results, team stats, player stats
 - **nflreadpy** — NFL game schedules/scores and player stats (passing, rushing, receiving)
 
 ## Architecture
 
 ```
-FBref / nba_api / nflreadpy  →  Bronze (raw Parquet)  →  Silver (cleaned)  →  Gold (DuckDB + feature tables)
+soccer files / nba_api / nflreadpy  →  Bronze (raw)  →  Silver (cleaned)  →  Gold (DuckDB + feature tables)
 ```
 
 - **Bronze**: Raw extracts stored as partitioned Parquet files
@@ -74,7 +75,8 @@ DAGs:
 
 ```
 src/sports_pipeline/
-├── extractors/       # Data extraction (FBref, NBA, NFL)
+├── extractors/       # Data extraction (soccer files, NBA, NFL)
+├── soccer/           # Soccer: parse, merge (Silver), Gold + quality checks
 ├── transformers/     # Bronze → Silver transforms
 ├── loaders/          # DuckDB loader, gold builder, views
 ├── models/           # Pydantic schemas (bronze/silver/gold)

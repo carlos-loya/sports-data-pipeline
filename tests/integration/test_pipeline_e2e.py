@@ -18,12 +18,10 @@ from sports_pipeline.extractors.nba.game_extractor import NbaGameExtractor
 from sports_pipeline.extractors.nba.player_extractor import NbaPlayerExtractor
 from sports_pipeline.extractors.nfl.game_extractor import NflGameExtractor
 from sports_pipeline.loaders.duckdb_loader import DuckDBLoader
-from sports_pipeline.loaders.gold_builder import GoldBuilder
 from sports_pipeline.loaders.views import init_schema, refresh_views
 from sports_pipeline.storage.parquet_store import read_parquet, write_parquet
 from sports_pipeline.transformers.nba.game_transformer import NbaGameTransformer
 from sports_pipeline.transformers.nfl.game_transformer import NflGameTransformer
-from sports_pipeline.transformers.soccer.match_transformer import SoccerMatchTransformer
 
 # ---------------------------------------------------------------------------
 # NFL: Extract → Transform → Parquet → Gold → Standings View
@@ -180,78 +178,6 @@ class TestNbaPipeline:
         assert read_back.iloc[0]["player_name"] == "LeBron James"
         assert read_back.iloc[0]["team_name"] == "Los Angeles Lakers"
         assert pd.api.types.is_numeric_dtype(read_back["points"])
-
-
-# ---------------------------------------------------------------------------
-# Soccer: Extract → Transform → Parquet → Gold → Standings + Builder
-# ---------------------------------------------------------------------------
-
-
-class TestSoccerPipeline:
-    """Soccer end-to-end: bronze fixture → transformer → parquet → DuckDB → views + builder."""
-
-    def test_transform_load_standings(self, sample_bronze_soccer_matches, tmp_path):
-        # --- Transform ---
-        transformer = SoccerMatchTransformer()
-        silver = transformer.transform(sample_bronze_soccer_matches)
-
-        assert not silver.empty
-        assert "match_id" in silver.columns
-        assert "result" in silver.columns
-        # Arsenal 2-0 Wolves → result should be "H"
-        arsenal_match = silver[silver["home_team"].str.contains("Arsenal")]
-        assert not arsenal_match.empty
-        assert arsenal_match.iloc[0]["result"] == "H"
-
-        # --- Parquet round-trip ---
-        path = tmp_path / "soccer" / "matches.parquet"
-        write_parquet(silver, path)
-        silver_read = read_parquet(path)
-        assert len(silver_read) == len(silver)
-
-        # --- Gold load + views ---
-        db = DuckDBLoader(db_path=tmp_path / "test.duckdb")
-        init_schema(db)
-        db.load_dataframe(silver, "soccer_matches", mode="replace")
-        refresh_views(db)
-
-        standings = db.query("SELECT * FROM gold.v_soccer_league_standings ORDER BY rank")
-        assert not standings.empty
-        assert "points" in standings.columns
-
-        # Arsenal won (3 pts), Man City drew (1 pt)
-        s = standings.set_index("team")
-        arsenal = s.loc[s.index.str.contains("Arsenal")]
-        assert arsenal.iloc[0]["points"] == 3
-
-    def test_gold_builder_team_form(self, sample_bronze_soccer_matches, tmp_path):
-        """Verify GoldBuilder can build team form from loaded data."""
-        silver = SoccerMatchTransformer().transform(sample_bronze_soccer_matches)
-
-        db = DuckDBLoader(db_path=tmp_path / "test.duckdb")
-        init_schema(db)
-        db.load_dataframe(silver, "soccer_matches", mode="replace")
-
-        builder = GoldBuilder(loader=db)
-        form = builder.build_soccer_team_form(n_matches=5)
-
-        assert not form.empty
-        assert "form_string" in form.columns
-        assert "points" in form.columns
-
-    def test_gold_builder_h2h(self, sample_bronze_soccer_matches, tmp_path):
-        """Verify GoldBuilder can build head-to-head from loaded data."""
-        silver = SoccerMatchTransformer().transform(sample_bronze_soccer_matches)
-
-        db = DuckDBLoader(db_path=tmp_path / "test.duckdb")
-        init_schema(db)
-        db.load_dataframe(silver, "soccer_matches", mode="replace")
-
-        builder = GoldBuilder(loader=db)
-        h2h = builder.build_soccer_h2h()
-
-        assert not h2h.empty
-        assert "team_a_wins" in h2h.columns
 
 
 # ---------------------------------------------------------------------------

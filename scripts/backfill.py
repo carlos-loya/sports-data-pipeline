@@ -48,60 +48,12 @@ def parse_args() -> argparse.Namespace:
 
 
 def extract_soccer(season_filter: str | None = None) -> int:
-    """Extract soccer data from FBref for configured leagues and seasons."""
-    from sports_pipeline.extractors.fbref.match_extractor import FbrefMatchExtractor
-    from sports_pipeline.extractors.fbref.team_extractor import FbrefTeamExtractor
+    """Download soccer source files. Always covers every configured season."""
+    from sports_pipeline.soccer import run
 
-    settings = get_settings()
-    match_extractor = FbrefMatchExtractor()
-    team_extractor = FbrefTeamExtractor()
-    total = 0
-    today = date.today()
-
-    for league in settings.leagues.soccer:
-        seasons = [season_filter] if season_filter else league.seasons
-        for season in seasons:
-            log.info("extracting_soccer", league=league.name, season=season)
-
-            try:
-                match_df = match_extractor.extract(
-                    league_id=league.fbref_id,
-                    season=season,
-                    league_name=league.name,
-                )
-                if not match_df.empty:
-                    path = bronze_path(
-                        "soccer",
-                        f"matches_{league.name.lower().replace(' ', '_')}",
-                        season,
-                        today,
-                    )
-                    write_parquet(match_df, path)
-                    total += len(match_df)
-                    log.info("soccer_matches_extracted", league=league.name, rows=len(match_df))
-            except Exception as e:
-                log.error("soccer_match_extraction_failed", league=league.name, error=str(e))
-
-            try:
-                team_df = team_extractor.extract(
-                    league_id=league.fbref_id,
-                    season=season,
-                    league_name=league.name,
-                )
-                if not team_df.empty:
-                    path = bronze_path(
-                        "soccer",
-                        f"teams_{league.name.lower().replace(' ', '_')}",
-                        season,
-                        today,
-                    )
-                    write_parquet(team_df, path)
-                    total += len(team_df)
-                    log.info("soccer_teams_extracted", league=league.name, rows=len(team_df))
-            except Exception as e:
-                log.error("soccer_team_extraction_failed", league=league.name, error=str(e))
-
-    return total
+    if season_filter:
+        log.warning("season_filter_ignored_for_soccer")
+    return run.extract()["downloaded"]
 
 
 def extract_basketball(season_filter: str | None = None) -> int:
@@ -213,26 +165,9 @@ def transform_and_load() -> None:
     from sports_pipeline.transformers.nba.player_transformer import NbaPlayerTransformer
     from sports_pipeline.transformers.nfl.game_transformer import NflGameTransformer
     from sports_pipeline.transformers.nfl.player_transformer import NflPlayerTransformer
-    from sports_pipeline.transformers.soccer.match_transformer import SoccerMatchTransformer
 
     settings = get_settings()
     loader = DuckDBLoader()
-
-    # Soccer matches
-    try:
-        soccer_dir = PROJECT_ROOT / settings.storage.bronze_path / "soccer"
-        if soccer_dir.exists():
-            soccer_df = read_parquet_dir(soccer_dir, pattern="matches_*.parquet")
-            if not soccer_df.empty:
-                silver = SoccerMatchTransformer().transform(soccer_df)
-                if not silver.empty:
-                    write_parquet(silver, silver_path("soccer", "matches"))
-                    loader.load_dataframe(silver, "soccer_matches", mode="replace")
-                    log.info("soccer_loaded", rows=len(silver))
-    except FileNotFoundError:
-        log.info("no_soccer_bronze_data")
-    except Exception as e:
-        log.error("soccer_transform_load_failed", error=str(e))
 
     # NBA games
     try:
@@ -302,8 +237,6 @@ def transform_and_load() -> None:
 def build_gold() -> None:
     """Build gold feature tables and refresh views."""
     builder = GoldBuilder()
-    builder.build_soccer_team_form()
-    builder.build_soccer_h2h()
     builder.build_nba_team_form()
     refresh_views()
     log.info("gold_features_built")
@@ -336,12 +269,19 @@ if __name__ == "__main__":
 
     # Transform and load
     log.info("transform_and_load_started")
-    transform_and_load()
+    if args.sport in ("basketball", "football", "all"):
+        transform_and_load()
     log.info("transform_and_load_complete")
 
     # Build gold features
-    if not args.skip_gold:
+    if not args.skip_gold and args.sport != "soccer":
         log.info("building_gold_features")
         build_gold()
+
+    # Soccer writes its own Gold tables (and fails loudly on bad data)
+    if args.sport in ("soccer", "all"):
+        from sports_pipeline.soccer import run
+
+        run.transform_and_load()
 
     log.info("backfill_complete")

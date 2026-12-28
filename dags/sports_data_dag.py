@@ -1,4 +1,4 @@
-"""Airflow DAG for daily sports data ingestion (FBref + nba_api + nflreadpy)."""
+"""Airflow DAG for daily sports data ingestion (soccer files + nba_api + nflreadpy)."""
 
 from __future__ import annotations
 
@@ -65,64 +65,17 @@ def extract_nba_team_stats(**context):
     return len(df)
 
 
-def extract_fbref_matches(**context):
-    from datetime import date
+def extract_soccer(**context):
+    from sports_pipeline.soccer import run
 
-    from sports_pipeline.config import get_settings
-    from sports_pipeline.extractors.fbref.match_extractor import FbrefMatchExtractor
-    from sports_pipeline.storage.parquet_store import write_parquet
-    from sports_pipeline.storage.paths import bronze_path
-
-    settings = get_settings()
-    extractor = FbrefMatchExtractor()
-
-    total = 0
-    for league in settings.leagues.soccer:
-        df = extractor.extract(
-            league_id=league.fbref_id,
-            season=league.seasons[0],
-            league_name=league.name,
-        )
-        if not df.empty:
-            path = bronze_path(
-                "soccer",
-                f"matches_{league.name.lower().replace(' ', '_')}",
-                league.seasons[0],
-                date.today(),
-            )
-            write_parquet(df, path)
-            total += len(df)
-    return total
+    return run.extract()
 
 
-def extract_fbref_teams(**context):
-    from datetime import date
+def load_soccer(**context):
+    # Errors are not caught: a blocked source or bad data must turn the run red.
+    from sports_pipeline.soccer import run
 
-    from sports_pipeline.config import get_settings
-    from sports_pipeline.extractors.fbref.team_extractor import FbrefTeamExtractor
-    from sports_pipeline.storage.parquet_store import write_parquet
-    from sports_pipeline.storage.paths import bronze_path
-
-    settings = get_settings()
-    extractor = FbrefTeamExtractor()
-
-    total = 0
-    for league in settings.leagues.soccer:
-        df = extractor.extract(
-            league_id=league.fbref_id,
-            season=league.seasons[0],
-            league_name=league.name,
-        )
-        if not df.empty:
-            path = bronze_path(
-                "soccer",
-                f"teams_{league.name.lower().replace(' ', '_')}",
-                league.seasons[0],
-                date.today(),
-            )
-            write_parquet(df, path)
-            total += len(df)
-    return total
+    return run.transform_and_load()
 
 
 def extract_nfl_games(**context):
@@ -179,7 +132,6 @@ def transform_and_load(**context):
     from sports_pipeline.storage.parquet_store import read_parquet_dir, write_parquet
     from sports_pipeline.storage.paths import silver_path
     from sports_pipeline.transformers.nba.game_transformer import NbaGameTransformer
-    from sports_pipeline.transformers.soccer.match_transformer import SoccerMatchTransformer
 
     loader = DuckDBLoader()
 
@@ -209,19 +161,6 @@ def transform_and_load(**context):
                 loader.load_dataframe(nba_player_silver, "nba_player_games", mode="replace")
     except Exception as e:
         print(f"NBA player transform/load error: {e}")
-
-    # Transform and load Soccer
-    try:
-        soccer_bronze_dir = PROJECT_ROOT / get_settings().storage.bronze_path / "soccer"
-        if soccer_bronze_dir.exists():
-            soccer_df = read_parquet_dir(soccer_bronze_dir, pattern="matches_*.parquet")
-            soccer_transformer = SoccerMatchTransformer()
-            soccer_silver = soccer_transformer.transform(soccer_df)
-            if not soccer_silver.empty:
-                write_parquet(soccer_silver, silver_path("soccer", "matches"))
-                loader.load_dataframe(soccer_silver, "soccer_matches", mode="replace")
-    except Exception as e:
-        print(f"Soccer transform/load error: {e}")
 
     # Transform and load NFL
     try:
@@ -254,8 +193,6 @@ def build_gold_features(**context):
     from sports_pipeline.loaders.views import refresh_views
 
     builder = GoldBuilder()
-    builder.build_soccer_team_form()
-    builder.build_soccer_h2h()
     builder.build_nba_team_form()
     refresh_views()
 
@@ -280,14 +217,8 @@ with DAG(
         )
         [nba_games, nba_players, nba_teams]
 
-    with TaskGroup("soccer_extraction") as soccer_group:
-        fbref_matches = PythonOperator(
-            task_id="extract_fbref_matches", python_callable=extract_fbref_matches
-        )
-        fbref_teams = PythonOperator(
-            task_id="extract_fbref_teams", python_callable=extract_fbref_teams
-        )
-        fbref_matches >> fbref_teams  # Sequential due to rate limits
+    soccer_extract = PythonOperator(task_id="extract_soccer", python_callable=extract_soccer)
+    soccer_load = PythonOperator(task_id="load_soccer", python_callable=load_soccer)
 
     with TaskGroup("nfl_extraction") as nfl_group:
         nfl_games = PythonOperator(task_id="extract_nfl_games", python_callable=extract_nfl_games)
@@ -302,4 +233,6 @@ with DAG(
     transform = PythonOperator(task_id="transform_and_load", python_callable=transform_and_load)
     gold = PythonOperator(task_id="build_gold_features", python_callable=build_gold_features)
 
-    [nba_group, soccer_group, nfl_group] >> transform >> gold
+    [nba_group, nfl_group] >> transform >> gold
+    # Soccer is its own chain, ending last so only one task writes DuckDB at a time.
+    [soccer_extract, gold] >> soccer_load
